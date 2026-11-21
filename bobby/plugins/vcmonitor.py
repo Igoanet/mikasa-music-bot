@@ -2,7 +2,7 @@
 
 Mikasa observes voice chat participant updates across assistant accounts and
 directly delivers join notices to the group chat, automatically deleting them
-after 5 seconds.
+after 2 seconds.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ store: VCMonitorStore = get_store()
 monitor: VoiceChatMonitor | None = None
 _consumer_task: asyncio.Task | None = None
 
-_NOTICE_DELETE = max(0.0, float(os.getenv("VC_NOTICE_DELETE", "60")))
+_NOTICE_DELETE = max(0.0, float(os.getenv("VC_NOTICE_DELETE", "2")))
 
 
 def _join_notice(identity: PublicIdentity) -> str:
@@ -275,7 +275,7 @@ async def vcmonitor_command(_, message: types.Message) -> None:
         await message.reply_text(
             f"{emojis.HEADPHONE} <b>VC Monitor {'enabled ' + emojis.CHECK if enabled else 'disabled ' + emojis.CROSS}.</b>\n"
             + (
-                "Join notices will be announced and automatically deleted after 60 seconds."
+                "Join notices will be announced and automatically deleted after 2 seconds."
                 if enabled
                 else "VC join notices are now turned off for this group."
             ),
@@ -304,7 +304,7 @@ async def vcmonitor_command(_, message: types.Message) -> None:
         f"• Assistants Online: <code>{assistant_count}</code>\n"
         f"• Health: <code>{status}</code>\n"
         f"• Last Activity: <code>{last_seen_str}</code>\n"
-        f"• Auto-Delete: <code>60s</code>\n"
+        f"• Auto-Delete: <code>2s</code>\n"
         f"• Managed By: Admins with <b>Change Group Info</b> rights\n\n"
         f"Usage: <code>/vcmonitor on</code> | <code>/vcmonitor off</code> | <code>/vcmonitor status</code>",
         parse_mode=enums.ParseMode.HTML,
