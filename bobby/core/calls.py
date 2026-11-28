@@ -567,13 +567,26 @@ class TgCall(PyTgCalls):
                 elif config.THUMB_GEN:
                     _thumb = config.DEFAULT_THUMB
 
+                # sendRichMessage does NOT accept external URLs in the photo block.
+                # If _thumb is a URL (DEFAULT_THUMB fallback), download it locally
+                # so we can multipart-upload it as photo_path.
+                if _thumb and str(_thumb).startswith("http"):
+                    try:
+                        import aiohttp as _aiohttp
+                        _media_id = getattr(media, "id", "tmp") or "tmp"
+                        _thumb_local = f"cache/default_thumb_{_media_id}.jpg"
+                        async with _aiohttp.ClientSession() as _dl_sess:
+                            async with _dl_sess.get(str(_thumb)) as _dl_resp:
+                                if _dl_resp.status == 200:
+                                    with open(_thumb_local, "wb") as _tf:
+                                        _tf.write(await _dl_resp.read())
+                                    _thumb = _thumb_local
+                    except Exception as _dl_ex:
+                        logger.warning("thumb url download failed: %s", _dl_ex)
+
                 # Try Rich Message first (native Telegram Bot API 8.0 with blue article buttons & premium custom emojis)
                 try:
-                    _is_local = bool(_thumb and os.path.exists(str(_thumb)))
-                    _is_url_or_id = bool(_thumb and not _is_local)
-                    has_photo = _is_local
-                    # URL/file-id thumbs go in the photo block directly
-                    _photo_file_id = str(_thumb) if _is_url_or_id else None
+                    has_photo = bool(_thumb and os.path.exists(str(_thumb)))
                     blocks = get_playback_blocks(
                         clean_track=clean_track,
                         track_url=media.url,
@@ -582,7 +595,6 @@ class TgCall(PyTgCalls):
                         support_chat=support_chat,
                         support_channel=support_channel,
                         has_photo=has_photo,
-                        photo_file_id=_photo_file_id,
                     )
                     rm_resp = await send_rich_message(
                         chat_id=chat_id,
