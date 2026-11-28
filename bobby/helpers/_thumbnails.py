@@ -2,9 +2,13 @@
 # Licensed under the MIT License.
 # This file is part of BobbyXMusic
 
+import asyncio
+import logging
 import math
 import os
 import re
+import shutil
+import uuid
 import aiohttp
 import numpy as np
 from PIL import (Image, ImageDraw, ImageEnhance,
@@ -12,6 +16,8 @@ from PIL import (Image, ImageDraw, ImageEnhance,
 
 from bobby import config
 from bobby.helpers import Track
+
+_thumb_log = logging.getLogger("bobby")
 
 _HELPERS_DIR = os.path.dirname(__file__)
 _FONT_BOLD = os.path.join(_HELPERS_DIR, "CenturyGothic-Bold.ttf")
@@ -84,6 +90,7 @@ def clean_song_name(raw_title: str) -> str:
 class Thumbnail:
     def __init__(self):
         self.session: aiohttp.ClientSession | None = None
+        self._inflight: dict[str, asyncio.Task] = {}
         try:
             self.font_bold = ImageFont.truetype(_FONT_BOLD, 46)
             self.font_title_med = ImageFont.truetype(_FONT_BOLD, 36)
@@ -96,16 +103,34 @@ class Thumbnail:
             self.font_time = ImageFont.load_default()
 
     async def start(self) -> None:
-        self.session = aiohttp.ClientSession()
+        if self.session is None or self.session.closed:
+            self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8))
 
     async def close(self) -> None:
-        if self.session:
+        if self.session and not self.session.closed:
             await self.session.close()
+        self.session = None
 
     async def save_thumb(self, output_path: str, url: str) -> str:
-        async with self.session.get(url) as resp:
-            with open(output_path, "wb") as f:
-                f.write(await resp.read())
+        if not url or not str(url).startswith("http"):
+            raise ValueError(f"invalid thumb url: {url!r}")
+        os.makedirs(os.path.dirname(output_path) or "cache", exist_ok=True)
+        sess = self.session
+        owns_sess = sess is None or sess.closed
+        if owns_sess:
+            sess = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8))
+        try:
+            async with sess.get(str(url)) as resp:
+                if resp.status != 200:
+                    raise RuntimeError(f"HTTP {resp.status} fetching thumb {url}")
+                data = await resp.read()
+                if not data:
+                    raise RuntimeError(f"empty thumb body for {url}")
+                with open(output_path, "wb") as f:
+                    f.write(data)
+        finally:
+            if owns_sess:
+                await sess.close()
         return output_path
 
     @staticmethod
@@ -192,131 +217,199 @@ class Thumbnail:
         base = Image.fromarray(arr, "RGB").filter(ImageFilter.GaussianBlur(0.3))
         return base.convert("RGBA")
 
-    async def generate(self, song: Track, size=(1024, 576)) -> str:
+    def _render_v7(self, temp: str, output: str, song: Track, size=(1024, 576)) -> str:
+        W, H = size
+
+        # 1. Brushed Metallic Background
+        bg_path = os.path.join(os.path.dirname(__file__), "background.jpg")
+        if os.path.exists(bg_path):
+            with Image.open(bg_path) as bg_img:
+                base = bg_img.convert("RGBA").resize((W, H), Image.Resampling.LANCZOS)
+        else:
+            base = self._create_metallic_candy_red_background(W, H, song.id)
+        with Image.open(temp) as src_img:
+            raw_thumb = src_img.convert("RGB")
+
+        # 2. Rounded Left Frame / Album Card (Enlarged to 416x416 for edge fill)
+        cover_x = 64
+        cover_y = 80
+        cover_size = 416
+        radius = 32
+
+        # Drop shadow
+        shadow = Image.new("RGBA", (cover_size + 40, cover_size + 40), (0, 0, 0, 0))
+        s_draw = ImageDraw.Draw(shadow)
+        s_draw.rounded_rectangle([20, 20, cover_size + 20, cover_size + 20], radius=radius, fill=(0, 0, 0, 210))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(16))
+        base.alpha_composite(shadow, (cover_x - 20, cover_y - 20))
+
+        # Album Art Fitting
+        card_art = ImageOps.fit(raw_thumb, (cover_size, cover_size), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+        card_base = card_art.convert("RGBA")
+
+        # Bottom Black Gradient Overlay (Tray)
+        tray = Image.new("RGBA", (cover_size, cover_size), (0, 0, 0, 0))
+        t_draw = ImageDraw.Draw(tray)
+        for ty in range(320, cover_size):
+            factor = min(1.0, (ty - 320) / 50.0)
+            alpha = int((factor ** 1.6) * 255)
+            t_draw.line([(0, ty), (cover_size, ty)], fill=(0, 0, 0, alpha))
+        card_base.alpha_composite(tray)
+
+        # Green Audio Equalizer Bars (Spanning edge-to-edge horizontally across 416 frame)
+        eq_draw = ImageDraw.Draw(card_base)
+        baseline_y = 412
+        bar_color = (138, 178, 132, 255)
+
+        # 100 bars across 400px (4px step)
+        base_pattern = [
+            3, 4, 5, 5, 6, 6, 5, 4, 3, 2, 2, 3, 4, 5, 5, 5,
+            5, 4, 4, 3, 2, 2, 2, 2, 2, 4, 6, 7, 7, 7, 7, 6,
+            4, 3, 4, 8, 12, 16, 20, 22, 22, 21, 20, 17, 14, 11, 8, 7,
+            6, 6, 7, 6, 6, 5, 2, 2, 3, 6, 7, 8, 8, 8, 8, 8,
+            7, 8, 9, 11, 15, 21, 28, 35, 42, 48, 52, 53, 51, 48, 43, 37,
+            31, 25, 19, 15, 10, 7, 4, 2, 2, 3, 5, 7, 10, 14, 18, 22, 20, 16, 11, 6, 3
+        ]
+        for idx in range(min(100, len(base_pattern))):
+            h = base_pattern[idx]
+            bx = 8 + idx * 4
+            top_y = baseline_y - int(h)
+            if h >= 5:
+                eq_draw.rounded_rectangle([bx, top_y, bx + 2, baseline_y], radius=1, fill=bar_color)
+            else:
+                eq_draw.rectangle([bx, top_y, bx + 2, baseline_y], fill=bar_color)
+
+        # Apply rounded corner mask
+        mask = Image.new("L", (cover_size, cover_size), 0)
+        m_draw = ImageDraw.Draw(mask)
+        m_draw.rounded_rectangle([0, 0, cover_size, cover_size], radius=radius, fill=255)
+        card_base.putalpha(mask)
+
+        base.paste(card_base, (cover_x, cover_y), card_base)
+
+        # 5. Right Side Typography, Subtitle, Progress Bar & Controls
+        info_x = 520
+        draw = ImageDraw.Draw(base)
+
+        pure_name = clean_song_name(song.title)
+
+        # Song Title (Century Gothic Bold) - vertically centered above progress bar (bar_y = 336)
+        # strictly song name, no description per paneer's instructions
+        if len(pure_name) <= 18:
+            draw.text((info_x, 230), pure_name, font=self.font_bold, fill=(255, 255, 255, 255))
+        elif len(pure_name) <= 26:
+            draw.text((info_x, 234), pure_name, font=self.font_title_med, fill=(255, 255, 255, 255))
+        else:
+            words = pure_name.split()
+            mid = len(words) // 2
+            l1 = " ".join(words[:mid])
+            l2 = " ".join(words[mid:])
+            if len(l1) > 22:
+                l1 = l1[:20] + "..."
+            if len(l2) > 22:
+                l2 = l2[:20] + "..."
+            draw.text((info_x, 210), l1, font=self.font_title_med, fill=(255, 255, 255, 255))
+            draw.text((info_x, 256), l2, font=self.font_title_med, fill=(255, 255, 255, 255))
+
+        # Progress Bar (Wider: 445px spanning edge)
+        bar_y = 336
+        bar_len = 445
+        draw.rounded_rectangle([info_x, bar_y, info_x + bar_len, bar_y + 4], radius=2, fill=(255, 255, 255, 255))
+        knob_x = info_x + int(bar_len * 0.28)
+        draw.ellipse([knob_x - 7, bar_y - 5, knob_x + 7, bar_y + 9], fill=(255, 255, 255, 255))
+
+        draw.text((info_x, bar_y + 16), "0:46", font=self.font_time, fill=(255, 255, 255, 235))
+        duration_text = str(song.duration or "00:00")
+        draw.text((info_x + bar_len - 44, bar_y + 16), duration_text, font=self.font_time, fill=(255, 255, 255, 235))
+
+        # Controls
+        self._draw_controls(draw, color=(255, 255, 255, 255))
+
+        tmp_out = f"{output}.{uuid.uuid4().hex[:6]}.tmp"
+        base.save(tmp_out, "PNG")
+        os.replace(tmp_out, output)
+        return output
+
+    async def _generate_once(self, song: Track, output: str, size=(1024, 576)) -> str:
+        safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", str(song.id or "track"))
+        temp = f"cache/temp_{safe_id}_{uuid.uuid4().hex[:6]}.jpg"
         try:
-            temp = f"cache/temp_{song.id}.jpg"
-            output = f"cache/{song.id}_v7.png"
-            if os.path.exists(output):
+            os.makedirs("cache", exist_ok=True)
+            if os.path.exists(output) and os.path.getsize(output) > 0:
                 try:
                     os.utime(output)
                 except OSError:
                     pass
                 return output
 
-            await self.save_thumb(temp, song.thumbnail)
-            W, H = size
+            candidates = []
+            if song.thumbnail and str(song.thumbnail).startswith("http"):
+                candidates.append(str(song.thumbnail))
+            if re.fullmatch(r"[0-9A-Za-z_-]{11}", str(song.id or "")):
+                for variant in (
+                    f"https://i.ytimg.com/vi/{song.id}/hq720.jpg",
+                    f"https://i.ytimg.com/vi/{song.id}/hqdefault.jpg",
+                    f"https://i.ytimg.com/vi/{song.id}/mqdefault.jpg",
+                ):
+                    if variant not in candidates:
+                        candidates.append(variant)
+            if config.DEFAULT_THUMB and str(config.DEFAULT_THUMB).startswith("http"):
+                candidates.append(str(config.DEFAULT_THUMB))
 
-            # 1. Brushed Metallic Background
-            bg_path = os.path.join(os.path.dirname(__file__), "background.jpg")
-            if os.path.exists(bg_path):
-                with Image.open(bg_path) as bg_img:
-                    base = bg_img.convert("RGBA").resize((W, H), Image.Resampling.LANCZOS)
-            else:
-                base = self._create_metallic_candy_red_background(W, H, song.id)
-            raw_thumb = Image.open(temp).convert("RGB")
+            fetched = False
+            for url in candidates:
+                try:
+                    await self.save_thumb(temp, url)
+                    # Verify Pillow can decode this artwork before accepting it
+                    with Image.open(temp) as probe:
+                        probe.verify()
+                    fetched = True
+                    break
+                except Exception as ex_url:
+                    _thumb_log.debug("thumb artwork candidate %s failed: %s", url, ex_url)
 
-            # 2. Rounded Left Frame / Album Card (Enlarged to 416x416 for edge fill)
-            cover_x = 64
-            cover_y = 80
-            cover_size = 416
-            radius = 32
+            if not fetched:
+                local_fallback = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "start-preview.jpg")
+                local_fallback = os.path.abspath(local_fallback)
+                if os.path.exists(local_fallback):
+                    shutil.copyfile(local_fallback, temp)
+                    fetched = True
 
-            # Drop shadow
-            shadow = Image.new("RGBA", (cover_size + 40, cover_size + 40), (0, 0, 0, 0))
-            s_draw = ImageDraw.Draw(shadow)
-            s_draw.rounded_rectangle([20, 20, cover_size + 20, cover_size + 20], radius=radius, fill=(0, 0, 0, 210))
-            shadow = shadow.filter(ImageFilter.GaussianBlur(16))
-            base.alpha_composite(shadow, (cover_x - 20, cover_y - 20))
+            if not fetched:
+                raise RuntimeError("no usable thumbnail artwork candidate")
 
-            # Album Art Fitting
-            card_art = ImageOps.fit(raw_thumb, (cover_size, cover_size), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
-            card_base = card_art.convert("RGBA")
-
-            # Bottom Black Gradient Overlay (Tray)
-            tray = Image.new("RGBA", (cover_size, cover_size), (0, 0, 0, 0))
-            t_draw = ImageDraw.Draw(tray)
-            for ty in range(320, cover_size):
-                factor = min(1.0, (ty - 320) / 50.0)
-                alpha = int((factor ** 1.6) * 255)
-                t_draw.line([(0, ty), (cover_size, ty)], fill=(0, 0, 0, alpha))
-            card_base.alpha_composite(tray)
-
-            # Green Audio Equalizer Bars (Spanning edge-to-edge horizontally across 416 frame)
-            eq_draw = ImageDraw.Draw(card_base)
-            baseline_y = 412
-            bar_color = (138, 178, 132, 255)
-            seed = abs(hash(song.id)) % 1000
-            rng = np.random.RandomState(seed)
-
-            # 100 bars across 400px (4px step)
-            base_pattern = [
-                3, 4, 5, 5, 6, 6, 5, 4, 3, 2, 2, 3, 4, 5, 5, 5,
-                5, 4, 4, 3, 2, 2, 2, 2, 2, 4, 6, 7, 7, 7, 7, 6,
-                4, 3, 4, 8, 12, 16, 20, 22, 22, 21, 20, 17, 14, 11, 8, 7,
-                6, 6, 7, 6, 6, 5, 2, 2, 3, 6, 7, 8, 8, 8, 8, 8,
-                7, 8, 9, 11, 15, 21, 28, 35, 42, 48, 52, 53, 51, 48, 43, 37,
-                31, 25, 19, 15, 10, 7, 4, 2, 2, 3, 5, 7, 10, 14, 18, 22, 20, 16, 11, 6, 3
-            ]
-            for idx in range(min(100, len(base_pattern))):
-                h = base_pattern[idx]
-                bx = 8 + idx * 4
-                top_y = baseline_y - int(h)
-                if h >= 5:
-                    eq_draw.rounded_rectangle([bx, top_y, bx + 2, baseline_y], radius=1, fill=bar_color)
-                else:
-                    eq_draw.rectangle([bx, top_y, bx + 2, baseline_y], fill=bar_color)
-
-            # Apply rounded corner mask
-            mask = Image.new("L", (cover_size, cover_size), 0)
-            m_draw = ImageDraw.Draw(mask)
-            m_draw.rounded_rectangle([0, 0, cover_size, cover_size], radius=radius, fill=255)
-            card_base.putalpha(mask)
-
-            base.paste(card_base, (cover_x, cover_y), card_base)
-
-            # 5. Right Side Typography, Subtitle, Progress Bar & Controls
-            info_x = 520
-            draw = ImageDraw.Draw(base)
-
-            pure_name = clean_song_name(song.title)
-
-            # Song Title (Century Gothic Bold) - vertically centered above progress bar (bar_y = 336)
-            # strictly song name, no description per paneer's instructions
-            if len(pure_name) <= 18:
-                draw.text((info_x, 230), pure_name, font=self.font_bold, fill=(255, 255, 255, 255))
-            elif len(pure_name) <= 26:
-                draw.text((info_x, 234), pure_name, font=self.font_title_med, fill=(255, 255, 255, 255))
-            else:
-                words = pure_name.split()
-                mid = len(words) // 2
-                l1 = " ".join(words[:mid])
-                l2 = " ".join(words[mid:])
-                if len(l1) > 22:
-                    l1 = l1[:20] + "..."
-                if len(l2) > 22:
-                    l2 = l2[:20] + "..."
-                draw.text((info_x, 210), l1, font=self.font_title_med, fill=(255, 255, 255, 255))
-                draw.text((info_x, 256), l2, font=self.font_title_med, fill=(255, 255, 255, 255))
-
-            # Progress Bar (Wider: 445px spanning edge)
-            bar_y = 336
-            bar_len = 445
-            draw.rounded_rectangle([info_x, bar_y, info_x + bar_len, bar_y + 4], radius=2, fill=(255, 255, 255, 255))
-            knob_x = info_x + int(bar_len * 0.28)
-            draw.ellipse([knob_x - 7, bar_y - 5, knob_x + 7, bar_y + 9], fill=(255, 255, 255, 255))
-
-            draw.text((info_x, bar_y + 16), "0:46", font=self.font_time, fill=(255, 255, 255, 235))
-            duration_text = str(song.duration or "00:00")
-            draw.text((info_x + bar_len - 44, bar_y + 16), duration_text, font=self.font_time, fill=(255, 255, 255, 235))
-
-            # Controls
-            self._draw_controls(draw, color=(255, 255, 255, 255))
-
-            base.save(output, "PNG")
+            return await asyncio.to_thread(self._render_v7, temp, output, song, size)
+        except Exception as exc:
+            _thumb_log.warning("thumb generate failed for %s: %s", getattr(song, "id", "?"), exc)
+            return config.DEFAULT_THUMB
+        finally:
             try:
-                os.remove(temp)
+                if os.path.exists(temp):
+                    os.remove(temp)
             except Exception:
                 pass
+
+    async def generate(self, song: Track, size=(1024, 576)) -> str:
+        safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", str(song.id or "track"))
+        output = f"cache/{safe_id}_v7.png"
+        if os.path.exists(output) and os.path.getsize(output) > 0:
+            try:
+                os.utime(output)
+            except OSError:
+                pass
             return output
-        except Exception:
+
+        # Deduplicate concurrent play.py + calls.py calls so they don't race on temp files
+        task = self._inflight.get(safe_id)
+        if task is None or task.done():
+            task = asyncio.create_task(self._generate_once(song, output, size))
+            self._inflight[safe_id] = task
+            task.add_done_callback(lambda _t: self._inflight.pop(safe_id, None) if self._inflight.get(safe_id) is _t else None)
+
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            _thumb_log.warning("thumb generate wrapper failed for %s: %s", safe_id, exc)
             return config.DEFAULT_THUMB

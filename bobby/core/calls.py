@@ -560,33 +560,44 @@ class TgCall(PyTgCalls):
                 _thumb = None
                 if _thumb_task:
                     try:
-                        _thumb = await asyncio.wait_for(_thumb_task, timeout=3.5)
+                        _thumb = await asyncio.wait_for(asyncio.shield(_thumb_task), timeout=6.0)
                     except Exception as ex_t:
-                        logger.warning("thumb task error/timeout: %s", ex_t)
+                        logger.warning("thumb task error/timeout: %s", type(ex_t).__name__)
                         _thumb = config.DEFAULT_THUMB
                 elif config.THUMB_GEN:
                     _thumb = config.DEFAULT_THUMB
 
-                # sendRichMessage does NOT accept external URLs in the photo block.
-                # If _thumb is a URL (DEFAULT_THUMB fallback), download it locally
-                # so we can multipart-upload it as photo_path.
+                # sendRichMessage requires a real local file for multipart upload;
+                # download URL fallbacks once to cache/ and guarantee a local asset.
                 if _thumb and str(_thumb).startswith("http"):
-                    try:
-                        import aiohttp as _aiohttp
-                        _media_id = getattr(media, "id", "tmp") or "tmp"
-                        _thumb_local = f"cache/default_thumb_{_media_id}.jpg"
-                        async with _aiohttp.ClientSession() as _dl_sess:
-                            async with _dl_sess.get(str(_thumb)) as _dl_resp:
-                                if _dl_resp.status == 200:
-                                    with open(_thumb_local, "wb") as _tf:
-                                        _tf.write(await _dl_resp.read())
-                                    _thumb = _thumb_local
-                    except Exception as _dl_ex:
-                        logger.warning("thumb url download failed: %s", _dl_ex)
+                    _thumb_local = "cache/default_thumb.jpg"
+                    if os.path.exists(_thumb_local) and os.path.getsize(_thumb_local) > 0:
+                        _thumb = _thumb_local
+                    else:
+                        try:
+                            import aiohttp as _aiohttp
+                            os.makedirs("cache", exist_ok=True)
+                            async with _aiohttp.ClientSession(timeout=_aiohttp.ClientTimeout(total=6)) as _dl_sess:
+                                async with _dl_sess.get(str(_thumb)) as _dl_resp:
+                                    if _dl_resp.status == 200:
+                                        _dl_bytes = await _dl_resp.read()
+                                        if _dl_bytes:
+                                            _tmp_dl = _thumb_local + ".tmp"
+                                            with open(_tmp_dl, "wb") as _tf:
+                                                _tf.write(_dl_bytes)
+                                            os.replace(_tmp_dl, _thumb_local)
+                                            _thumb = _thumb_local
+                        except Exception as _dl_ex:
+                            logger.warning("thumb url download failed: %s", _dl_ex)
+
+                if config.THUMB_GEN and (not _thumb or not os.path.exists(str(_thumb)) or os.path.getsize(str(_thumb)) == 0):
+                    _bundled_fallback = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "start-preview.jpg"))
+                    if os.path.exists(_bundled_fallback) and os.path.getsize(_bundled_fallback) > 0:
+                        _thumb = _bundled_fallback
 
                 # Try Rich Message first (native Telegram Bot API 8.0 with blue article buttons & premium custom emojis)
                 try:
-                    has_photo = bool(_thumb and os.path.exists(str(_thumb)))
+                    has_photo = bool(_thumb and os.path.exists(str(_thumb)) and os.path.getsize(str(_thumb)) > 0)
                     blocks = get_playback_blocks(
                         clean_track=clean_track,
                         track_url=media.url,
@@ -603,6 +614,9 @@ class TgCall(PyTgCalls):
                         photo_path=_thumb if has_photo else None,
                     )
                     if rm_resp.get("ok"):
+                        _rm_blocks = (rm_resp.get("result") or {}).get("rich_message", {}).get("blocks", [])
+                        if has_photo and not any(b.get("type") == "photo" for b in _rm_blocks):
+                            logger.warning("Rich message ok but photo block omitted for chat %s (thumb=%s)", chat_id, _thumb)
                         sent_id = rm_resp["result"]["message_id"]
                         try:
                             sent = await app.get_messages(chat_id, sent_id)

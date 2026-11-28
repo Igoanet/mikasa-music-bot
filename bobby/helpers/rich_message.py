@@ -62,14 +62,19 @@ async def send_rich_message(
         except Exception:
             pass
 
-    if photo_path and os.path.exists(str(photo_path)):
+    _pstr = str(photo_path) if photo_path else ""
+    if _pstr and os.path.exists(_pstr) and os.path.getsize(_pstr) > 0:
+        with open(_pstr, "rb") as _pf:
+            _photo_bytes = _pf.read()
+        _lower_p = _pstr.lower()
+        _ctype = "image/png" if _lower_p.endswith(".png") else ("image/webp" if _lower_p.endswith(".webp") else "image/jpeg")
         data = aiohttp.FormData()
         data.add_field("chat_id", str(chat_id))
         data.add_field(
             "photo_file",
-            open(str(photo_path), "rb"),
-            filename=os.path.basename(str(photo_path)),
-            content_type="image/png" if str(photo_path).endswith(".png") else "image/jpeg",
+            _photo_bytes,
+            filename=os.path.basename(_pstr),
+            content_type=_ctype,
         )
         data.add_field("rich_message", json.dumps({"blocks": blocks}))
         if markup:
