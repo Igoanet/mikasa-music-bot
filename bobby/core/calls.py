@@ -569,7 +569,11 @@ class TgCall(PyTgCalls):
 
                 # Try Rich Message first (native Telegram Bot API 8.0 with blue article buttons & premium custom emojis)
                 try:
-                    has_photo = bool(_thumb and os.path.exists(str(_thumb)))
+                    _is_local = bool(_thumb and os.path.exists(str(_thumb)))
+                    _is_url_or_id = bool(_thumb and not _is_local)
+                    has_photo = _is_local
+                    # URL/file-id thumbs go in the photo block directly
+                    _photo_file_id = str(_thumb) if _is_url_or_id else None
                     blocks = get_playback_blocks(
                         clean_track=clean_track,
                         track_url=media.url,
@@ -578,6 +582,7 @@ class TgCall(PyTgCalls):
                         support_chat=support_chat,
                         support_channel=support_channel,
                         has_photo=has_photo,
+                        photo_file_id=_photo_file_id,
                     )
                     rm_resp = await send_rich_message(
                         chat_id=chat_id,
