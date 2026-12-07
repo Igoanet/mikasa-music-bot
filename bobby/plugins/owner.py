@@ -16,7 +16,6 @@ from pyrogram.types import (CallbackQuery, InlineKeyboardButton,
                             InlineKeyboardMarkup, Message)
 
 from bobby import app, config, db, userbot
-from bobby.helpers.emojis import CROWN, EMOJI_IDS, GEAR, STATS, USERS
 from bobby.plugins.account import _kb as acct_kb
 from bobby.plugins.account import _text as acct_text
 
@@ -24,55 +23,44 @@ _OWNER = filters.private & filters.user(config.OWNER_ID)
 
 
 def _panel_kb() -> InlineKeyboardMarkup:
-    """Every owner function, cleanly styled with animated custom icons."""
+    """Every owner function, one button each."""
     R = enums.ButtonStyle.PRIMARY
     D = enums.ButtonStyle.DANGER
 
     def b(text, data, style=R, icon=None):
         kw = {"callback_data": data, "style": style}
         if icon:
-            kw["icon_custom_emoji_id"] = EMOJI_IDS.get(icon, icon)
+            kw["icon_custom_emoji_id"] = icon
         return InlineKeyboardButton(text, **kw)
 
     return InlineKeyboardMarkup(
         [
-            [b(" Assistants", "own_acct", icon="bot"), b(" Stats", "own_stats", icon="stats")],
-            [b(" Admin Groups", "own_groups", icon="shield"), b(" Sudoers", "own_sudo", icon="crown")],
-            [b(" Group Console", "own_groupconsole", icon="gear")],
-            [b(" Log Channel", "own_logbind", icon="pin"), b(" Blacklist", "own_blacklist", icon="lock")],
-            [b(" Streams", "own_vc", icon="radio"), b(" Storage", "own_clean", icon="trash")],
-            [b(" Play Mode", "own_playmode", icon="key"), b(" Broadcast", "own_bcast", icon="bell")],
-            [b(" Owner Commands", "own_cmds", icon="notes"), b(" Restart", "own_restart", D, icon="replay")],
-            [b(" Closed", "own_close", D, icon="cross")],
+            [b("👥 Assistants", "own_acct"), b("📊 Stats", "own_stats")],
+            [b("🛡 Admin Groups", "own_groups"), b("👑 Sudoers", "own_sudo")],
+            [b("🛠 Group console", "own_groupconsole")],
+            [b("📄 Log channel", "own_logbind"), b("🚫 Blacklist", "own_blacklist")],
+            [b("📡 Streams", "own_vc"), b("🧹 Storage", "own_clean")],
+            [b("🔒 Play mode", "own_playmode"), b("📢 Broadcast", "own_bcast")],
+            [b("📜 Commands", "own_cmds"), b("🔄 Restart", "own_restart", D)],
+            [b("✖ Close", "own_close", D)],
         ]
     )
 
 
 def _back_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        [[
-            InlineKeyboardButton(
-                " Back", callback_data="own_back",
-                style=enums.ButtonStyle.PRIMARY,
-                icon_custom_emoji_id=EMOJI_IDS["protecting_back"],
-            ),
-            InlineKeyboardButton(
-                " Closed", callback_data="own_close",
-                style=enums.ButtonStyle.DANGER,
-                icon_custom_emoji_id=EMOJI_IDS["cross"],
-            ),
-        ]]
+        [[InlineKeyboardButton("« Back", callback_data="own_back",
+                               style=enums.ButtonStyle.PRIMARY)]]
     )
 
 
 def _panel_text() -> str:
     return (
-        f"{CROWN}  <b>ᴏᴡɴᴇʀ ᴄᴏɴᴛʀᴏʟ ᴘᴀɴᴇʟ</b>\n\n"
-        f"<blockquote>"
-        f"{USERS}  <b>ᴀssɪsᴛᴀɴᴛs :</b> <code>{len(userbot.clients)}</code>  ·  "
-        f"{STATS}  <b>ɢʀᴏᴜᴘs :</b> <code>{len(db.chats)}</code>\n\n"
-        f"{GEAR}  <i>Owner-only controls — separate from public help.</i>"
-        f"</blockquote>"
+        "<b>👑 Owner Panel</b>\n\n"
+        f"Assistants running: <b>{len(userbot.clients)}</b> · "
+        f"Groups: <b>{len(db.chats)}</b>\n\n"
+        "<i>Every function below is one tap. Sections answer in place; "
+        "use « Back to return.</i>"
     )
 
 

@@ -316,61 +316,40 @@ async def _start_info_cb(_, query: types.CallbackQuery):
 @lang.language()
 async def _help(_, query: types.CallbackQuery):
     data = query.data.split()
-    arg = data[1].lower() if len(data) > 1 else "back"
     is_owner = bool(query.from_user and query.from_user.id == config.OWNER_ID)
     staff = is_owner or (bool(query.from_user) and query.from_user.id in app.sudoers)
 
-    if arg == "close":
-        await _safe_answer(query)
-        try:
-            await query.message.delete()
-            if query.message.reply_to_message:
-                await query.message.reply_to_message.delete()
-        except Exception:
-            pass
-        return
-
-    if arg == "owner" and not is_owner:
-        return await _safe_answer(query, "Owner only.", show_alert=True)
-    if arg == "staff" and not staff:
-        return await _safe_answer(query, "Staff only.", show_alert=True)
-
-    if arg in ("back", "1", "2", "3", "owner", "staff"):
-        from bobby.helpers.rich_message import (
-            edit_rich_message,
-            get_help_menu_blocks,
-            get_help_text,
-            send_rich_message,
-        )
-        section = arg if arg in ("owner", "staff") else None
-        page = int(arg) if arg.isdigit() else 1
-        blocks = get_help_menu_blocks(staff=staff, owner=is_owner, page=page, section=section)
-        markup = buttons.help_markup(
-            query.lang,
-            back=False,
-            staff=staff,
-            owner=is_owner,
-            page=page,
-            section=section,
-        )
+    if len(data) == 1 or data[1] == "back":
+        from bobby.helpers.rich_message import edit_rich_message, send_rich_message, get_help_menu_blocks, get_help_text
+        blocks = get_help_menu_blocks(staff=staff, owner=is_owner)
+        markup = buttons.help_markup(query.lang, back=False, staff=staff, owner=is_owner)
         res = await edit_rich_message(query.message.chat.id, query.message.id, blocks, reply_markup=markup)
         if not res.get("ok"):
-            fallback_text = get_help_text(staff=staff, owner=is_owner, page=page, section=section)
             try:
                 if query.message.photo:
-                    await query.edit_message_caption(caption=fallback_text, reply_markup=markup)
+                    await query.edit_message_caption(caption=get_help_text(staff=staff, owner=is_owner), reply_markup=markup)
                 else:
-                    await query.edit_message_text(text=fallback_text, reply_markup=markup)
+                    await query.edit_message_text(text=get_help_text(staff=staff, owner=is_owner), reply_markup=markup)
             except Exception:
                 await send_rich_message(query.message.chat.id, blocks, reply_markup=markup)
         return await _safe_answer(query)
 
+    elif data[1] == "close":
+        try:
+            await query.message.delete()
+            if query.message.reply_to_message:
+                return await query.message.reply_to_message.delete()
+        except Exception:
+            return
+
     _uid = query.from_user.id if query.from_user else 0
-    if arg in ("blist", "sudo") and (_uid != config.OWNER_ID and _uid not in app.sudoers):
+    if data[1] in ("blist", "sudo", "owner") and (
+        _uid != config.OWNER_ID and _uid not in app.sudoers
+    ):
         return await _safe_answer(query)
 
-    text = query.lang.get(f"help_{arg}", query.lang["help_menu"])
-    markup = buttons.help_markup(query.lang, back=True, staff=staff, owner=is_owner)
+    text = query.lang.get(f"help_{data[1]}", query.lang["help_menu"])
+    markup = buttons.help_markup(query.lang, back=True, staff=staff)
     try:
         if query.message.photo:
             await query.edit_message_caption(caption=text, reply_markup=markup)
