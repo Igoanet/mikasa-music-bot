@@ -121,7 +121,14 @@ async def edit_rich_message(
 
     async with aiohttp.ClientSession() as session:
         async with session.post(url, json=payload) as resp:
-            return await resp.json()
+            res_data = await resp.json()
+            if (
+                isinstance(res_data, dict)
+                and not res_data.get("ok")
+                and "not modified" in str(res_data.get("description", "")).lower()
+            ):
+                return {"ok": True, "not_modified": True}
+            return res_data
 
 
 def get_start_chat_button_blocks(
@@ -266,207 +273,200 @@ def _cat_header(emoji_id: str, fallback: str, title: str) -> dict:
     }
 
 
-def get_help_text(staff: bool = False, owner: bool = False) -> str:
-    text = (
-        '<tg-emoji emoji-id="6269555901628159084">🎧</tg-emoji><b> PLAY COMMANDS</b>  \n'
-        '<code>/play</code>                   <tg-emoji emoji-id="6258277974638858828">🎵</tg-emoji>  Stream Audio In VC\n'
-        '<code>/vplay</code>                  <tg-emoji emoji-id="6257814208365203474">🖼</tg-emoji>  Stream Video In VC\n'
-        '<code>/pause</code>                  <tg-emoji emoji-id="5265214392579925557">▶️</tg-emoji>  Pause Current Stream\n'
-        '<code>/resume</code>                <tg-emoji emoji-id="5264955367397270190">▶️</tg-emoji>  Resume Music Playback\n'
-        '<code>/skip</code>                     <tg-emoji emoji-id="6255624844491100107">🚪</tg-emoji>  skip To Next Song\n'
-        '<code>/playforce</code>      <tg-emoji emoji-id="6257850436414345286">📲</tg-emoji>  Force Immediate Play\n'
-        '<code>/cplay</code>                  <tg-emoji emoji-id="6257876274937598023">🖼</tg-emoji>  Channel Stream Play\n'
-        '<code>/seekback</code>         <tg-emoji emoji-id="6257833351034441574">⬅️</tg-emoji>  Seek Duration Back\n'
-        '<code>/seekforth</code>        <tg-emoji emoji-id="6258229583242333883">➡️</tg-emoji>  Seek Duration forth\n\n\n'
-        '<tg-emoji emoji-id="5319090522470495400">⭕️</tg-emoji><b>  AUTOPLAY ENGINE</b>  \n'
-        '<code>/autoplay on</code>       <tg-emoji emoji-id="6255981326776667522">📍</tg-emoji>  Turn autoplay on\n'
-        '<code>/autoplay off</code>      <tg-emoji emoji-id="6258005244215562150">📍</tg-emoji>  Turn autoplay off\n\n'
-        '<tg-emoji emoji-id="5316883317302246413">💫</tg-emoji><b>  LOOP &amp; QUEUE</b>  \n'
-        '<code>/loop</code>  <tg-emoji emoji-id="6257818730965766046">🔃</tg-emoji> Loop Track 1-10x\n'
-        '<code>/queue</code> <tg-emoji emoji-id="6255560325492379134">🗒</tg-emoji> View Queued Playlist\n\n\n'
-        '<tg-emoji emoji-id="5893161718179173515">⚙️</tg-emoji><b> SETTINGS &amp; TOOLS</b>  \n'
-        '<code>/speed</code> <tg-emoji emoji-id="6258066331535412617">⏲</tg-emoji>  Play Speed (0.5x-2x)\n'
-        '<code>/auth</code>  <tg-emoji emoji-id="6258110135906865510">👥</tg-emoji> Authorize Controllers\n'
-        '<code>/lang</code>  <tg-emoji emoji-id="6257916192363646612">🤖</tg-emoji> Switch Bot Language\n'
-        '<code>/ping</code>  <tg-emoji emoji-id="6255608862917791716">📶</tg-emoji> Check Latency &amp; Health\n'
-        '<code>/stats</code>  <tg-emoji emoji-id="6258205153468353758">📊</tg-emoji> Overall Bot Stats'
-    )
-    if staff:
-        text += (
-            '\n\n\n'
-            '<tg-emoji emoji-id="5902016123972358349">🛡</tg-emoji><b> STAFF COMMANDS</b>  \n'
-            '<code>/activevc</code>     <tg-emoji emoji-id="6258243546181013251">🎙</tg-emoji>  Active Voice Chats\n'
-            '<code>/broadcast</code>   <tg-emoji emoji-id="6257760143316881369">👥</tg-emoji> Global Broadcast\n'
-            '<code>/restart</code>     <tg-emoji emoji-id="6258260768999870546">🔄</tg-emoji> Restart Bot Engine'
-        )
-    if owner:
-        text += (
-            '\n\n\n'
-            '<tg-emoji emoji-id="5237816306572480658">👑</tg-emoji><b>  OWNER COMMANDS</b>  \n'
-            '<code>/owner</code>        <tg-emoji emoji-id="5893161718179173515">⚙️</tg-emoji>  Owner Control Panel\n'
-            '<code>/manage</code>       <tg-emoji emoji-id="5212982655343141065">🛡</tg-emoji>  Group Console (Link, Bans, Massban)\n'
-            '<code>/massban</code>      <tg-emoji emoji-id="5253944419870062295">⚡</tg-emoji>  Silent Mass-Ban Group Members\n'
-            '<code>/groups</code>       <tg-emoji emoji-id="6258110135906865510">👥</tg-emoji>  List All Managed Groups\n'
-            '<code>/chatlink</code>     <tg-emoji emoji-id="6257850436414345286">🔗</tg-emoji>  Export Group Invite Link\n'
-            '<code>/bans</code>         <tg-emoji emoji-id="5447183459486379525">🚫</tg-emoji>  List Banned Users in Group\n'
-            '<code>/unban</code>        <tg-emoji emoji-id="5264955367397270190">🔓</tg-emoji>  Unban User in Group\n'
-            '<code>/clean</code>        <tg-emoji emoji-id="6255624844491100107">🧹</tg-emoji>  Clean Storage & Downloads\n'
-            '<code>/setchat</code>      <tg-emoji emoji-id="5199612362021157840">💬</tg-emoji>  Set Support Chat Link\n'
-            '<code>/setchannel</code>   <tg-emoji emoji-id="5398024200235529935">📢</tg-emoji>  Set Support Channel Link\n'
-            '<code>/setowner</code>     <tg-emoji emoji-id="5902335789798265487">👤</tg-emoji>  Set Owner Link\n'
-            '<code>/accounts</code>     <tg-emoji emoji-id="6258110135906865510">🤖</tg-emoji>  Manage Assistant Accounts'
-        )
-    return text
+# Paginated public /help pages (Staff & Owner commands are intentionally kept
+# on dedicated separated views, never mixed into public Help pages).
+_HELP_PAGES: list[dict] = [
+    {
+        "title": "PLAYBACK & CONTROLS",
+        "tip": "PAGE 1/3  ·  PLAY MUSIC, VIDEO, CHANNEL STREAMS & LIVE CONTROLS.",
+        "sections": [
+            (
+                "6269555901628159084", "🎧", "PLAY COMMANDS",
+                [
+                    ("/play", "5334665104677941170", "🎵", "Stream Audio In VC"),
+                    ("/vplay", "5258234027046883085", "🎬", "Stream Video In VC"),
+                    ("/playforce", "5893048571560726748", "⚡", "Force Immediate Audio"),
+                    ("/vplayforce", "5372917041193828849", "🚀", "Force Immediate Video"),
+                    ("/song", "5892966078123872045", "🎶", "Download Track Audio"),
+                ],
+            ),
+            (
+                "5258234027046883085", "💿", "STREAM CONTROLS",
+                [
+                    ("/pause", "5278619986238122736", "⏸", "Pause Current Stream"),
+                    ("/resume", "6258076978759339419", "▶", "Resume Stream Playback"),
+                    ("/skip", "6255624844491100107", "⏭", "Skip To Next Song"),
+                    ("/stop", "5319109106793986870", "⏹", "Stop & Leave VC"),
+                ],
+            ),
+        ],
+    },
+    {
+        "title": "QUEUE, SEEK & ENGINES",
+        "tip": "PAGE 2/3  ·  SEEKING, SPEED, QUEUE MIXING & SMART AUTOPLAY.",
+        "sections": [
+            (
+                "5316575093269214796", "⏱", "SEEK, SPEED & LOOP",
+                [
+                    ("/seek", "5258113901106580375", "⏳", "Seek To Timestamp (sec)"),
+                    ("/seekback", "6257833351034441574", "↩", "Seek Duration Back"),
+                    ("/seekforth", "6258229583242333883", "↪", "Seek Duration Forward"),
+                    ("/loop", "5292226786229236118", "🔁", "Loop Track Or Queue"),
+                    ("/speed", "5893321843149902412", "✨", "Playback Speed (0.5x–2x)"),
+                ],
+            ),
+            (
+                "5892966078123872045", "🎶", "QUEUE & AUTOPLAY",
+                [
+                    ("/queue", "5895440460322706085", "📌", "View Queued Playlist"),
+                    ("/shuffle", "5893494861612455015", "⭐", "Shuffle Queue Tracks"),
+                    ("/export", "5213002459437342368", "💾", "Export Queue File"),
+                    ("/import", "5902449142575141204", "🔗", "Import Saved Queue"),
+                    ("/autoplay", "5893048571560726748", "⚡", "Toggle Smart Autoplay"),
+                ],
+            ),
+        ],
+    },
+    {
+        "title": "GROUP SETTINGS & TOOLS",
+        "tip": "PAGE 3/3  ·  CHAT POLICY, VC CONTROLLERS, LANGUAGE & BOT HEALTH.",
+        "sections": [
+            (
+                "5893161718179173515", "⚙️", "GROUP & ACCESS",
+                [
+                    ("/settings", "5893161718179173515", "⚙️", "Group Settings Panel"),
+                    ("/playmode", "5902016123972358349", "🛡", "Admins / Everyone Mode"),
+                    ("/vcmonitor", "5431374840332302296", "🔔", "VC Join Notice Toggle"),
+                    ("/auth", "5316705578670636235", "👥", "Authorize VC Controllers"),
+                    ("/unauth", "5893163582194978381", "❌", "Remove VC Controller"),
+                    ("/authlist", "5902335789798265487", "👤", "List Auth Controllers"),
+                    ("/admincache", "6257944822615641633", "🔄", "Refresh Admin Cache"),
+                ],
+            ),
+            (
+                "5895444149699612825", "📊", "SYSTEM & INFO",
+                [
+                    ("/lang", "5355051922862653659", "🤖", "Switch Bot Language"),
+                    ("/ping", "5319164151094849427", "📶", "Check Latency & Uptime"),
+                    ("/stats", "5895444149699612825", "📊", "Overall Bot Stats"),
+                    ("/links", "5902449142575141204", "🔗", "Support & Owner Links"),
+                ],
+            ),
+        ],
+    },
+]
+
+_STAFF_SECTION = {
+    "title": "STAFF COMMANDS",
+    "tip": "SUDO & STAFF TOOLS  ·  SEPARATE FROM PUBLIC HELP.",
+    "sections": [
+        (
+            "5902016123972358349", "🛡", "STAFF & MODERATION",
+            [
+                ("/activevc", "6246851227032753502", "🎙", "List Active Voice Chats"),
+                ("/broadcast", "5431374840332302296", "🔔", "Global Broadcast"),
+                ("/blacklist", "6258239736545021832", "🔒", "Blacklist User Or Chat"),
+                ("/unblacklist", "5895514131896733546", "✅", "Unblacklist User / Chat"),
+                ("/whitelist", "5895514131896733546", "✅", "Restore Restricted User"),
+                ("/logs", "5895440460322706085", "📌", "Fetch Recent Bot Logs"),
+                ("/restart", "5292226786229236118", "🔄", "Restart Bot Engine"),
+            ],
+        ),
+    ],
+}
+
+_OWNER_SECTION = {
+    "title": "OWNER COMMANDS",
+    "tip": "BOT OWNER ONLY  ·  OPEN FULL DASHBOARD VIA OWNER PANEL.",
+    "sections": [
+        (
+            "5893376775781617954", "👑", "OWNER CONSOLE & FLEET",
+            [
+                ("/owner", "5893376775781617954", "👑", "Open Interactive Owner Panel"),
+                ("/manage", "5902016123972358349", "🛡", "Group Console (Link, Bans)"),
+                ("/massban", "5453991094435997597", "⚔️", "Silent Mass-Ban Group"),
+                ("/groups", "5316705578670636235", "👥", "List All Managed Groups"),
+                ("/ginfo", "5895444149699612825", "📊", "Inspect Group Bot Rights"),
+                ("/gsay", "5431374840332302296", "🔔", "Send Message As Bot"),
+                ("/chatlink", "5902449142575141204", "🔗", "Export Group Invite Link"),
+                ("/bans", "6258239736545021832", "🔒", "List Banned Members"),
+                ("/unban", "5895514131896733546", "✅", "Unban Group Member"),
+            ],
+        ),
+        (
+            "5893161718179173515", "⚙️", "ASSISTANTS, SUDO & LOGS",
+            [
+                ("/accounts", "5355051922862653659", "🤖", "Manage Assistant Accounts"),
+                ("/addsudo", "5893494861612455015", "⭐", "Add Bot Sudo User"),
+                ("/delsudo", "5893163582194978381", "❌", "Remove Bot Sudo User"),
+                ("/listsudo", "5316705578670636235", "👥", "List Bot Sudo Users"),
+                ("/restrict", "6257963359694491109", "🔑", "Restrict User Globally"),
+                ("/clean", "5904542823167824187", "🗑", "Clean Cache & Downloads"),
+                ("/setlog", "5895440460322706085", "📌", "Bind / Test Log Channel"),
+                ("/setsupport", "5902449142575141204", "🔗", "Update Support / Owner Links"),
+            ],
+        ),
+    ],
+}
+
+HELP_PAGE_COUNT = len(_HELP_PAGES)
 
 
-def get_help_menu_blocks(staff: bool = False, owner: bool = False, photo_file_id: str | None = None) -> list[dict]:
-    cells = [
-        # 1. PLAY COMMANDS (Full row)
-        [
-            _cat_header("6269555901628159084", "🎧", "PLAY COMMANDS"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/play"}], "align": "left"},
-            _cmd_item("6258277974638858828", "🎵", "Stream Audio In VC"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/vplay"}], "align": "left"},
-            _cmd_item("6257814208365203474", "🎬", "Stream Video In VC"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/pause"}], "align": "left"},
-            _cmd_item("5265214392579925557", "⏸️", "Pause Current Stream"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/resume"}], "align": "left"},
-            _cmd_item("5264955367397270190", "▶️", "Resume Music Playback"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/skip"}], "align": "left"},
-            _cmd_item("6255624844491100107", "🚪", "Skip To Next Song"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/playforce"}], "align": "left"},
-            _cmd_item("6257850436414345286", "📲", "Force Immediate Play"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/cplay"}], "align": "left"},
-            _cmd_item("6257876274937598023", "🖼", "Channel Stream Play"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/seekback"}], "align": "left"},
-            _cmd_item("6257833351034441574", "⬅️", "Seek Duration Back"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/seekforth"}], "align": "left"},
-            _cmd_item("6258229583242333883", "➡️", "Seek Duration forth"),
-        ],
-        # 2. AUTOPLAY ENGINE (Full row)
-        [
-            _cat_header("5319090522470495400", "⭕️", "AUTOPLAY ENGINE"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/autoplay on"}], "align": "left"},
-            _cmd_item("6255981326776667522", "📍", "Turn autoplay on"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/autoplay off"}], "align": "left"},
-            _cmd_item("6258005244215562150", "📍", "Turn autoplay off"),
-        ],
-        # 3. LOOP & QUEUE (Full row)
-        [
-            _cat_header("5316883317302246413", "💫", "LOOP & QUEUE"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/loop"}], "align": "left"},
-            _cmd_item("6257818730965766046", "🔃", "Loop Track 1-10x"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/queue"}], "align": "left"},
-            _cmd_item("6255560325492379134", "🗒", "View Queued Playlist"),
-        ],
-        # 4. SETTINGS & TOOLS (Full row)
-        [
-            _cat_header("5893161718179173515", "⚙️", "SETTINGS & TOOLS"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/speed"}], "align": "left"},
-            _cmd_item("6258066331535412617", "⏲", "Play Speed (0.5x-2x)"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/auth"}], "align": "left"},
-            _cmd_item("6258110135906865510", "👥", "Authorize Controllers"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/lang"}], "align": "left"},
-            _cmd_item("6257916192363646612", "🤖", "Switch Bot Language"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/ping"}], "align": "left"},
-            _cmd_item("6255608862917791716", "📶", "Check Latency & Health"),
-        ],
-        [
-            {"text": [{"type": "code", "text": "/stats"}], "align": "left"},
-            _cmd_item("6258205153468353758", "📊", "Overall Bot Stats"),
-        ],
+def _select_help_view(page: int = 1, section: str | None = None) -> tuple[dict, str]:
+    if section == "owner":
+        return _OWNER_SECTION, "OWNER COMMANDS"
+    if section == "staff":
+        return _STAFF_SECTION, "STAFF COMMANDS"
+    idx = max(1, min(int(page or 1), HELP_PAGE_COUNT)) - 1
+    return _HELP_PAGES[idx], f"HELP & COMMANDS · {idx + 1}/{HELP_PAGE_COUNT}"
+
+
+def get_help_text(
+    staff: bool = False,
+    owner: bool = False,
+    page: int = 1,
+    section: str | None = None,
+) -> str:
+    """Clean HTML fallback matching the paginated rich-message Help view."""
+    import html as _html
+    spec, heading = _select_help_view(page=page, section=section)
+    lines = [
+        f'<tg-emoji emoji-id="5893494861612455015">⭐</tg-emoji>  <b>{heading}</b>',
+        "",
+        f'<blockquote><tg-emoji emoji-id="5893321843149902412">✨</tg-emoji>  <b>{spec["tip"]}</b></blockquote>',
+        "",
     ]
+    for sec_eid, sec_fb, sec_title, items in spec["sections"]:
+        lines.append(f'<tg-emoji emoji-id="{sec_eid}">{sec_fb}</tg-emoji>  <b>{sec_title}</b>')
+        lines.append("<blockquote expandable>")
+        for cmd, eid, fb, desc in items:
+            lines.append(
+                f'<code>{_html.escape(cmd):<12}</code>  <tg-emoji emoji-id="{eid}">{fb}</tg-emoji>  {_html.escape(desc)}'
+            )
+        lines.append("</blockquote>")
+        lines.append("")
+    return "\n".join(lines).strip()
 
-    if staff:
-        cells.extend([
-            [
-                _cat_header("5902016123972358349", "🛡", "STAFF COMMANDS"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/activevc"}], "align": "left"},
-                _cmd_item("6258243546181013251", "🎙", "Active Voice Chats"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/broadcast"}], "align": "left"},
-                _cmd_item("6257760143316881369", "👥", "Global Broadcast"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/restart"}], "align": "left"},
-                _cmd_item("6258260768999870546", "🔄", "Restart Bot Engine"),
-            ],
-        ])
 
-    if owner:
-        cells.extend([
-            [
-                _cat_header("5237816306572480658", "👑", "OWNER COMMANDS"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/owner"}], "align": "left"},
-                _cmd_item("5893161718179173515", "⚙️", "Owner Control Panel"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/manage"}], "align": "left"},
-                _cmd_item("5212982655343141065", "🛡", "Group Console (Link, Bans, Massban)"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/massban"}], "align": "left"},
-                _cmd_item("5253944419870062295", "⚡", "Silent Mass-Ban Group Members"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/groups"}], "align": "left"},
-                _cmd_item("6258110135906865510", "👥", "List All Managed Groups"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/chatlink"}], "align": "left"},
-                _cmd_item("6257850436414345286", "🔗", "Export Group Invite Link"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/clean"}], "align": "left"},
-                _cmd_item("6255624844491100107", "🧹", "Clean Storage & Downloads"),
-            ],
-            [
-                {"text": [{"type": "code", "text": "/accounts"}], "align": "left"},
-                _cmd_item("6258110135906865510", "🤖", "Manage Assistant Accounts"),
-            ],
-        ])
+def get_help_menu_blocks(
+    staff: bool = False,
+    owner: bool = False,
+    photo_file_id: str | None = None,
+    page: int = 1,
+    section: str | None = None,
+) -> list[dict]:
+    """Paginated Help & Commands Rich Message (Owner/Staff stay separated)."""
+    spec, heading = _select_help_view(page=page, section=section)
+    cells = []
+    for sec_eid, sec_fb, sec_title, items in spec["sections"]:
+        cells.append([_cat_header(sec_eid, sec_fb, sec_title)])
+        for cmd, eid, fb, desc in items:
+            cells.append([
+                {"text": [{"type": "code", "text": cmd}], "align": "left"},
+                _cmd_item(eid, fb, desc),
+            ])
 
     photo_id = photo_file_id or START_IMG_FILE_ID
-
     blocks = [
         {
             "type": "photo",
@@ -480,7 +480,7 @@ def get_help_menu_blocks(staff: bool = False, owner: bool = False, photo_file_id
             "text": [
                 {"type": "custom_emoji", "custom_emoji_id": "5893494861612455015", "alternative_text": "⭐"},
                 "  ",
-                {"type": "bold", "text": "HELP & COMMANDS"},
+                {"type": "bold", "text": heading},
             ],
         },
         {
@@ -492,7 +492,7 @@ def get_help_menu_blocks(staff: bool = False, owner: bool = False, photo_file_id
             "text": [
                 {"type": "custom_emoji", "custom_emoji_id": "5893321843149902412", "alternative_text": "✨"},
                 "  ",
-                {"type": "bold", "text": "EXPLORE ALL PLAYBACK CONTROLS, SMART QUEUES & GROUP SETTINGS BELOW."},
+                {"type": "bold", "text": spec["tip"]},
             ],
         },
         {
@@ -506,7 +506,6 @@ def get_help_menu_blocks(staff: bool = False, owner: bool = False, photo_file_id
             "cells": cells,
         },
     ]
-
     return blocks
 
 

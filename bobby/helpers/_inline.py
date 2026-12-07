@@ -39,6 +39,9 @@ class Inline:
             "add": EMOJI_IDS["add"],
             "sparkle": EMOJI_IDS["sparkle"],
             "gear": EMOJI_IDS["gear"],
+            "crown": EMOJI_IDS["crown"],
+            "shield": EMOJI_IDS["shield"],
+            "key": EMOJI_IDS["key"],
         }
 
     def cancel_dl(self, text) -> types.InlineKeyboardMarkup:
@@ -140,28 +143,104 @@ class Inline:
 
     def help_markup(
         self, _lang: dict, back: bool = False, staff: bool = False,
-        owner: bool = False,
+        owner: bool = False, page: int = 1, section: str | None = None,
     ) -> types.InlineKeyboardMarkup:
-        rows = [
-            [
+        from bobby.helpers.rich_message import HELP_PAGE_COUNT
+        rows = []
+        if section in ("staff", "owner"):
+            nav = [
                 self.ikb(
-                    text=_lang.get("back", "« Back"),
-                    callback_data="start_menu",
-                    style=enums.ButtonStyle.DANGER,
-                    icon_custom_emoji_id="5881992582711480058",
+                    text=" Back to Help",
+                    callback_data="help 1",
+                    style=enums.ButtonStyle.PRIMARY,
+                    icon_custom_emoji_id=self.prem["back"],
                 )
             ]
-        ]
-        if owner and not back:
-            rows.append(
-                [
+            if owner:
+                nav.append(
                     self.ikb(
-                        text="👑 Owner Panel",
+                        text=" Owner Panel",
                         callback_data="own_panel",
                         style=enums.ButtonStyle.PRIMARY,
+                        icon_custom_emoji_id=self.prem["crown"],
                     )
-                ]
+                )
+            rows.append(nav)
+            rows.append([
+                self.ikb(
+                    text=" Closed",
+                    callback_data="help close",
+                    style=enums.ButtonStyle.DANGER,
+                    icon_custom_emoji_id=self.prem["cross"],
+                )
+            ])
+            return self.ikm(rows)
+
+        total = HELP_PAGE_COUNT
+        current = max(1, min(int(page or 1), total))
+        if total > 1:
+            nav = []
+            if current > 1:
+                nav.append(
+                    self.ikb(
+                        text=f" Prev ({current - 1}/{total})",
+                        callback_data=f"help {current - 1}",
+                        style=enums.ButtonStyle.SUCCESS,
+                        icon_custom_emoji_id="5881992582711480058",
+                    )
+                )
+            if current < total:
+                nav.append(
+                    self.ikb(
+                        text=f" Next ({current + 1}/{total})",
+                        callback_data=f"help {current + 1}",
+                        style=enums.ButtonStyle.SUCCESS,
+                        icon_custom_emoji_id=self.prem["forward"],
+                    )
+                )
+            if nav:
+                rows.append(nav)
+        if back:
+            rows.append([
+                self.ikb(
+                    text=" Back",
+                    callback_data="help back",
+                    style=enums.ButtonStyle.PRIMARY,
+                    icon_custom_emoji_id="5881992582711480058",
+                )
+            ])
+        if owner:
+            rows.append([
+                self.ikb(
+                    text=" Owner Panel",
+                    callback_data="own_panel",
+                    style=enums.ButtonStyle.PRIMARY,
+                    icon_custom_emoji_id=self.prem["crown"],
+                ),
+                self.ikb(
+                    text=" Owner Cmds",
+                    callback_data="help owner",
+                    style=enums.ButtonStyle.PRIMARY,
+                    icon_custom_emoji_id=self.prem["key"],
+                ),
+            ])
+        elif staff:
+            rows.append([
+                self.ikb(
+                    text=" Staff Commands",
+                    callback_data="help staff",
+                    style=enums.ButtonStyle.PRIMARY,
+                    icon_custom_emoji_id=self.prem["shield"],
+                )
+            ])
+        rows.append([
+            self.ikb(
+                text=" Closed",
+                callback_data="help close",
+                style=enums.ButtonStyle.DANGER,
+                icon_custom_emoji_id=self.prem["cross"],
             )
+        ])
         return self.ikm(rows)
 
     def lang_markup(self, _lang: str) -> types.InlineKeyboardMarkup:
@@ -358,9 +437,10 @@ class Inline:
                 rows.append(
                     [
                         self.ikb(
-                            text="👑 Owner Panel",
+                            text=" Owner Panel",
                             callback_data="own_panel",
                             style=enums.ButtonStyle.PRIMARY,
+                            icon_custom_emoji_id=self.prem["crown"],
                         )
                     ]
                 )

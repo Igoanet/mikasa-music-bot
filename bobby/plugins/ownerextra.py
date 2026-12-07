@@ -13,6 +13,7 @@ import asyncio
 from pyrogram import enums, errors, filters, types
 
 from bobby import app, config, db, logger
+from bobby.helpers.emojis import CROWN, EMOJI_IDS, GEAR, SHIELD
 
 
 def _ikb(text, data, style=None, icon=None):
@@ -21,7 +22,7 @@ def _ikb(text, data, style=None, icon=None):
     if style:
         kw["style"] = style
     if icon:
-        kw["icon_custom_emoji_id"] = icon
+        kw["icon_custom_emoji_id"] = EMOJI_IDS.get(icon, icon)
     return InlineKeyboardButton(text, **kw)
 
 
@@ -31,7 +32,10 @@ def _ikm(rows):
 
 
 def _back():
-    return _ikm([[_ikb("« Back", "own_back", enums.ButtonStyle.PRIMARY)]])
+    return _ikm([[
+        _ikb(" Back", "own_back", enums.ButtonStyle.PRIMARY, icon="protecting_back"),
+        _ikb(" Closed", "own_close", enums.ButtonStyle.DANGER, icon="cross"),
+    ]])
 
 
 def _owner_only(cq) -> bool:
@@ -242,25 +246,30 @@ async def cb_own_restart_yes(_, cq: types.CallbackQuery):
 async def cb_own_cmds(_, cq: types.CallbackQuery):
     await cq.answer()
     await cq.message.edit_text(
-        "<b>📜 Commands</b>\n\n"
-        "<b>Playback</b> (group)\n"
-        "<code>/play /vplay /song /queue /skip /pause /resume /stop /seek /loop</code>\n"
-        "<code>/shuffle /speed /autoplay /playmode /active</code>\n\n"
-        "<b>Groups</b>\n"
-        "<code>/lang /clean /help /ping /stats</code>\n\n"
-        "<b>Owner only</b>\n"
-        "<code>/owner /addsudo /delsudo /broadcast /blacklist /bans</code>\n"
-        "<code>/setlog /unsetlog /logstatus /testlog /restart</code>\n"
-        "<code>/refreshassistant</code>\n\n"
-        "<b>Owner — group console</b>\n"
-        "<i>Silent: replies in DM, nothing is posted to the group.</i>\n"
-        "<code>/massban &lt;chat_id&gt;</code> — ban every non-admin member\n"
-        "<code>/manage &lt;chat_id&gt;</code> — panel: rights, link, banned list\n"
-        "<code>/chatlink &lt;chat_id&gt;</code> — invite link\n"
-        "<code>/unban &lt;chat_id&gt; &lt;id&gt;</code> — lift one ban\n"
-        "<code>/bans &lt;chat_id&gt;</code> — who is banned\n\n"
-        "<b>All of the above are owner-only.</b>",
-        reply_markup=_back())
+        f"{CROWN}  <b>ᴏᴡɴᴇʀ &amp; sᴛᴀғғ ᴄᴏᴍᴍᴀɴᴅs</b>\n\n"
+        f"{SHIELD}  <b>ɢʀᴏᴜᴘ ᴄᴏɴsᴏʟᴇ (silent DM)</b>\n"
+        f"<blockquote expandable>"
+        "<code>/manage &lt;chat_id&gt;</code> — group panel (rights, link, bans)\n"
+        "<code>/massban &lt;chat_id&gt;</code> — ban all non-admin members\n"
+        "<code>/groups</code> — list all managed groups\n"
+        "<code>/ginfo &lt;chat_id&gt;</code> — inspect bot rights &amp; info\n"
+        "<code>/gsay &lt;chat_id&gt; &lt;text&gt;</code> — post as Mikasa\n"
+        "<code>/chatlink &lt;chat_id&gt;</code> — export invite link\n"
+        "<code>/bans &lt;chat_id&gt;</code> · <code>/unban &lt;chat_id&gt; &lt;id&gt;</code>"
+        "</blockquote>\n\n"
+        f"{GEAR}  <b>ᴏᴡɴᴇʀ, ᴀssɪsᴛᴀɴᴛs &amp; ʟᴏɢs</b>\n"
+        f"<blockquote expandable>"
+        "<code>/owner</code> · <code>/accounts</code> · <code>/refreshassistant</code>\n"
+        "<code>/addsudo</code> · <code>/delsudo</code> · <code>/listsudo</code>\n"
+        "<code>/restrict</code> · <code>/unrestrict</code> · <code>/restricted</code>\n"
+        "<code>/blacklist</code> · <code>/unblacklist</code> · <code>/whitelist</code>\n"
+        "<code>/broadcast</code> · <code>/activevc</code> · <code>/clean</code> · <code>/restart</code>\n"
+        "<code>/setlog</code> · <code>/unsetlog</code> · <code>/logstatus</code> · <code>/testlog</code>\n"
+        "<code>/setsupport</code> · <code>/setchannel</code> · <code>/setowner</code> · <code>/logs</code>"
+        "</blockquote>\n\n"
+        "<i>Public music commands live cleanly in <code>/help</code> pages 1–3.</i>",
+        reply_markup=_back(),
+    )
 
 
 # ── 🛠 Group console (button-driven) ────────────────────────────────────────
