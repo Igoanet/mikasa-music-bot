@@ -8,7 +8,7 @@ import aiohttp
 from pyrogram import types
 from bobby import config
 
-START_IMG_FILE_ID = "AgACAgQAAxkDAAKFcmsWBgzkCiepjJnGnLataSM1y5J7AALXEWsbGZCxUNKtj4Z1kC5KAQADAgADeQADPQQ"
+START_IMG_FILE_ID = "AgACAgQAAxkDAAKFdWsWBuSe4YapTYk0WhBVXHgxmMymAALYEWsbGZCxULGrk7YxrwkbAQADAgADeQADPQQ"
 
 
 def _convert_markup(reply_markup):
